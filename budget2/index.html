@@ -629,7 +629,7 @@ body.calm .qa2 button:first-child .i{background:#8C84E8!important} body.calm .fa
 <script>
 "use strict";
 const KEY="budget2.v1";
-const APP_VERSION="v44 · 18 novembre 2026";
+const APP_VERSION="v45 · 27 novembre 2026";
 const MONTHS=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
 const MSHORT=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
 const DAYS=["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
@@ -742,8 +742,10 @@ function coursesSpent(k1,k2){
   while(ym<=last){ const M=S.months[ym];
     if(M&&Array.isArray(M.ops)){ const {y,m}=ymParts(ym), ref={};
       M.ops.forEach(o=>{ if(o.kind==="in"&&o.refundOf) ref[o.refundOf]=(ref[o.refundOf]||0)+(+o.amount||0); });
-      M.ops.forEach(o=>{ if(o.kind!=="out"||o.proj||o.waitRef||cat(o.category).pocket!=="courses") return;
+      M.ops.forEach(o=>{ if(o.kind!=="out"||o.proj||o.waitRef||(o.next&&canDefer(o))||cat(o.category).pocket!=="courses") return;
         const k=dkey(y,m,o.day||1); if(k>=k1&&k<=k2) s+=Math.max(0,(+o.amount||0)-(ref[o.id]||0)); }); }
+    { const {y,m}=ymParts(ym), k=dkey(y,m,1);   // reportées du mois d'avant : comptées le 1er
+      if(k>=k1&&k<=k2) deferredIn(ym).forEach(x=>{ if(cat(x.o.category).pocket==="courses") s+=x.net; }); }
     ym=ymShift(ym,1); }
   return s;
 }
@@ -822,6 +824,13 @@ function acc(id){ return S.accounts.find(a=>a.id===id); }
 function accName(id){ const a=acc(id); return a?a.name:"?"; }
 function accColor(id){ const i=S.accounts.findIndex(a=>a.id===id); return CCOL[i<0?4:i%CCOL.length]; }
 /* ce qui compte vraiment dans une dépense : 0 si elle attend un remboursement (avance), sinon montant moins remboursements */
+/* dépense reportée (o.next) : elle reste sur le compte du mois où elle est passée (soldes justes),
+   mais elle compte dans les enveloppes, les catégories et l'épargne du mois suivant */
+function cap(t){ t=String(t||""); return t.charAt(0).toUpperCase()+t.slice(1); }
+function canDefer(o){ return o&&o.kind==="out"&&!o.waitRef&&!o.proj; }
+function deferredIn(ym){ const P=S.months[ymShift(ym,-1)]; if(!P||!Array.isArray(P.ops)) return []; const ref={};
+  P.ops.forEach(o=>{ if(o.kind==="in"&&o.refundOf) ref[o.refundOf]=(ref[o.refundOf]||0)+(+o.amount||0); });
+  return P.ops.filter(o=>o.next&&canDefer(o)).map(o=>({o,ref:ref[o.id]||0,net:Math.max(0,(+o.amount||0)-(ref[o.id]||0))})); }
 function opNet(o,ref){ if(o.waitRef) return 0; return Math.max(0,(+o.amount||0)-(ref!=null?ref:(o._refunded||0))); }
 function cat(id){ return S.categories.find(c=>c.id===id)||{id,name:id||"?",pocket:"securite",refund:false}; }
 function catByName(n){ return S.categories.find(c=>c.name.toLowerCase()===String(n||"").toLowerCase()); }
@@ -899,7 +908,7 @@ function calc(ym){
   // remboursements liés : net par opération
   const refundsOf={};
   M.ops.filter(o=>o.kind==="in"&&o.refundOf).forEach(o=>{ refundsOf[o.refundOf]=(refundsOf[o.refundOf]||0)+(+o.amount||0); });
-  let spentCoursesCash=0, spentRepas=0, nRepas=0, extraTot=0, toRefund=0, nToRefund=0, projSpentM=0, waitTot=0, nWait=0;
+  let spentCoursesCash=0, spentRepas=0, nRepas=0, extraTot=0, toRefund=0, nToRefund=0, projSpentM=0, waitTot=0, nWait=0, deferOut=0, nDeferOut=0, deferIn=0;
   const byCat={};
   M.ops.forEach(o=>{
     const a=g(o.account), v=+o.amount||0;
@@ -908,7 +917,8 @@ function calc(ym){
       const net=Math.max(0,v-(refundsOf[o.id]||0)), p=cat(o.category).pocket;
       // avance en attente de remboursement : l'argent sort du compte, mais ne touche ni enveloppes, ni marge, ni épargne
       if(o.waitRef){ if(net>0.005){ waitTot+=net; nWait++; } return; }
-      if(o.proj){ projSpentM+=net; return; }   // achat d'un projet anticipé : payé par sa réserve, hors plafonds
+      if(o.proj){ projSpentM+=net; return; }
+      if(o.next){ deferOut+=net; nDeferOut++; return; }   // reportée : compte dans le budget du mois suivant   // achat d'un projet anticipé : payé par sa réserve, hors plafonds
       byCat[o.category]=(byCat[o.category]||0)+net;
       if(cat(o.category).refund && net>0.005){ toRefund+=net; nToRefund++; }
       if(p==="courses") spentCoursesCash+=net; else if(p==="repas"){ spentRepas+=net; nRepas++; } else a.autres+=net;
@@ -918,6 +928,14 @@ function calc(ym){
     }
   });
   M.ops.forEach(o=>{ o._refunded=refundsOf[o.id]||0; });
+  // dépenses du mois d'avant reportées ici : déjà sorties du compte (le solde de départ en tient compte),
+  // on les rajoute aux ressources du mois puis on les compte comme dépenses de ce mois
+  const defIn=deferredIn(ym);
+  defIn.forEach(({o,net})=>{ const a=g(o.account), p=cat(o.category).pocket;
+    a.deferIn=(a.deferIn||0)+net; deferIn+=net;
+    byCat[o.category]=(byCat[o.category]||0)+net;
+    if(cat(o.category).refund && net>0.005){ toRefund+=net; nToRefund++; }
+    if(p==="courses") spentCoursesCash+=net; else if(p==="repas"){ spentRepas+=net; nRepas++; } else a.autres+=net; });
 
   // par compte
   let dispo=0, fixed=0, prot=0, secTot=0;
@@ -929,7 +947,7 @@ function calc(ym){
     a.secLeft = Math.max(0, a.sec - a.autres);
     a.secOver = Math.max(0, a.autres - a.sec);
     a.over = acc(a.id)?+acc(a.id).overdraft||0:0;
-    dispo += a.start + a.income + a.recv + a.extra + a.adj;
+    dispo += a.start + a.income + a.recv + a.extra + a.adj + (a.deferIn||0);
     fixed += a.charges; prot += a.secLeft; secTot += a.sec;
   });
   const courses=+M.courses||0, repas=(+M.repasCount||0)*(+M.repasUnit||0);
@@ -948,7 +966,7 @@ function calc(ym){
   const startTot=Object.values(A).reduce((t,a)=>t+a.start,0);
   const pendingTot=Object.values(A).reduce((t,a)=>t+a.pending,0), nPending=Object.values(A).reduce((t,a)=>t+a.nPending,0);
   return {A,dispo,fixed,spentAll,prot,savedNet,epargnePossible,reste,courses,spentCourses,spentCoursesCash,coursesLeft,repas,spentRepas,repasLeft,nRepas,
-          salaryTot,recvTot,extraTot,startTot,secTot,pendingTot,nPending,byCat,toRefund,nToRefund,projSpentM,projRes,waitTot,nWait};
+          salaryTot,recvTot,extraTot,startTot,secTot,pendingTot,nPending,byCat,toRefund,nToRefund,projSpentM,projRes,waitTot,nWait,deferOut,nDeferOut,deferIn,nDeferIn:defIn.length};
 }
 
 /* besoin de chaque compte et proposition de virements */
@@ -963,7 +981,7 @@ function needs(ym){
     const pj=projList().filter(p=>p.account===a.id&&projNeed(p,ym)>0.005);
     if(pj.length) pockets.push({label:"projets ("+pj.map(p=>p.name).join(", ")+")",amount:r2(pj.reduce((t,p)=>t+projNeed(p,ym),0))});
     const need = x.charges + pockets.reduce((t,p)=>t+p.amount,0);
-    const has  = x.start + x.income + x.recv;
+    const has  = x.start + x.income + x.recv + (x.deferIn||0);   // une dépense reportée a déjà entamé l'enveloppe du mois
     out[a.id]={need,has,pockets,charges:x.charges,gap:need-has};
   });
   return out;
@@ -1518,6 +1536,9 @@ function vStats(){
   // 1. rythme : cumul jour par jour
   const daily=new Array(dim+1).fill(0);
   M.ops.forEach(o=>{ const d=Math.min(dim,Math.max(1,o.day||1)); if(o.kind==="out"&&!o.proj&&!o.waitRef) daily[d]+=+o.amount||0; else if(o.refundOf){ const t=M.ops.find(x=>x.id===o.refundOf); if(!(t&&t.waitRef)) daily[d]-=+o.amount||0; } });
+  // reportées : retirées du mois où elles sont passées, ajoutées le 1er du mois suivant
+  M.ops.forEach(o=>{ if(o.next&&canDefer(o)) daily[Math.min(dim,Math.max(1,o.day||1))]-=Math.max(0,(+o.amount||0)-(o._refunded||0)); });
+  deferredIn(cur).forEach(x=>{ daily[1]+=x.net; });
   const cum=[0]; for(let d=1;d<=dim;d++) cum[d]=cum[d-1]+daily[d];
   const spent=cum[t];
   const W=340,H=170,pl=36,pr=8,pt=10,pb=22, ymax=Math.max(B,spent,100)*1.12;
@@ -1841,7 +1862,8 @@ function catFil(c){ filCat=c; filFilter="all"; filDay=null; tab="fil"; render();
 /* dépenses nettes (remboursements déduits) par catégorie, pour un mois et éventuellement un compte */
 function catSpend(ym,acc){ const M=S.months[ym]; const out={}, n={}; if(!M) return {out,n};
   const ref={}; M.ops.forEach(o=>{ if(o.kind==="in"&&o.refundOf) ref[o.refundOf]=(ref[o.refundOf]||0)+(+o.amount||0); });
-  M.ops.forEach(o=>{ if(o.kind!=="out"||o.proj||(acc&&o.account!==acc)) return; if(o.waitRef) return; out[o.category]=(out[o.category]||0)+opNet(o,ref[o.id]||0); n[o.category]=(n[o.category]||0)+1; });
+  M.ops.forEach(o=>{ if(o.kind!=="out"||o.proj||(acc&&o.account!==acc)) return; if(o.waitRef||o.next) return; out[o.category]=(out[o.category]||0)+opNet(o,ref[o.id]||0); n[o.category]=(n[o.category]||0)+1; });
+  deferredIn(ym).forEach(({o,net})=>{ if(acc&&o.account!==acc) return; out[o.category]=(out[o.category]||0)+net; n[o.category]=(n[o.category]||0)+1; });
   return {out,n}; }
 function catBar(acc){
   const {out}=catSpend(cur,acc), ids=Object.keys(out).filter(id=>out[id]>0.005).sort((a,b)=>out[b]-out[a]);
@@ -1893,7 +1915,7 @@ function vFil(){
     const c=cat(o.category), target=o.refundOf?M.ops.find(x=>x.id===o.refundOf):null;
     const sub = o.kind==="in"
       ? (target?`remboursement · ${esc(target.label||cat(target.category).name)}`:`rentrée`)
-      : `${esc(c.name)}${c.pocket==="courses"?" · courses":c.pocket==="repas"?" · panier":""}${o.waitRef?((o._refunded||0)>=(+o.amount||0)-0.005?` · avance remboursée`:o._refunded>0?` · avance, remboursé ${eur0(o._refunded)} / ${eur0(o.amount)}`:" · avance, remboursement attendu"):c.refund?(o._refunded>0?` · remboursé ${eur0(o._refunded)} / ${eur0(o.amount)}`:" · remboursable"):""}`;
+      : `${esc(c.name)}${c.pocket==="courses"?" · courses":c.pocket==="repas"?" · panier":""}${o.waitRef?((o._refunded||0)>=(+o.amount||0)-0.005?` · avance remboursée`:o._refunded>0?` · avance, remboursé ${eur0(o._refunded)} / ${eur0(o.amount)}`:" · avance, remboursement attendu"):c.refund?(o._refunded>0?` · remboursé ${eur0(o._refunded)} / ${eur0(o.amount)}`:" · remboursable"):""}${o.next&&canDefer(o)?` · <b style="color:var(--indigo)">reportée en ${MONTHS[ymParts(ymShift(cur,1)).m-1]}</b>`:""}`;
     return `<div class="row">
       <button class="chk ${o.seen?"on":""}" onclick="toggleSeen('${o.id}')" aria-label="Vu à la banque">✓</button>
       <div class="body" onclick="editOp('${o.id}')"><div class="t">${esc(o.label||c.name)}</div>
@@ -1910,11 +1932,31 @@ function vFil(){
   ${filFilter!=="pending"?catBar(filFilter==="all"?null:filFilter):""}
   ${filCat&&filFilter!=="pending"?catSummary(filFilter==="all"?null:filFilter):""}
   ${filDay?`<div class="banner info" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>Seulement le ${DAYS[new Date(ymParts(cur).y,ymParts(cur).m-1,filDay).getDay()]} ${filDay} · ${eur(spentOn(M,filDay))} dépensés</span><button class="act" style="color:var(--teal);font-weight:600;flex:none" onclick="filDay=null;render()">Tout le mois</button></div>`:``}
+  ${deferCard()}
   ${C.nPending?`<div class="banner info" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>${C.nPending} opération${C.nPending>1?"s":""} pas encore vue${C.nPending>1?"s":""} à la banque (${eur0(C.pendingTot)}).</span><button class="act" style="color:var(--teal);font-weight:600;flex:none" onclick="markAllSeen()">Tout pointer</button></div>`:``}
   <div class="card">
     ${days.length? days.map(d=>`<div class="daylabel">${dayName(d)} ${d}</div>${byDay[d].map(opRow).join("")}`).join("")
       : filCat?`<div class="empty"><b>Aucune dépense dans cette catégorie ce mois-ci.</b></div>`:`<div class="empty"><b>Rien pour l'instant.</b>Le bouton + ajoute une dépense en trois gestes : montant, compte, catégorie.</div>`}
   </div>`;
+}
+
+/* dépenses du mois d'avant reportées sur ce mois */
+function deferCard(){
+  if(filFilter==="pending"||filDay) return "";
+  const pym=ymShift(cur,-1), pN=MONTHS[ymParts(pym).m-1];
+  const L=deferredIn(cur).filter(({o})=>(filFilter==="all"||o.account===filFilter)&&(!filCat||o.category===filCat));
+  if(!L.length) return "";
+  return `<div class="card"><div class="daylabel">Reportées de ${pN} · ${eur(L.reduce((t,x)=>t+x.net,0))}</div>
+    ${L.map(({o,net})=>`<div class="row"><span class="chk on" style="background:var(--indigo);border-color:var(--indigo)">↪</span>
+      <div class="body" onclick="undeferOp('${pym}','${o.id}')"><div class="t">${esc(o.label||cat(o.category).name)}</div>
+        <div class="s"><span class="dot" style="background:${accColor(o.account)}"></span>${esc(accName(o.account))} · ${esc(cat(o.category).name)} · payée le ${o.day}</div></div>
+      <div class="amt" onclick="undeferOp('${pym}','${o.id}')">−${eur(net)}</div></div>`).join("")}
+    <div class="hint" style="margin-top:6px">Déjà sorties du compte en ${pN}, elles comptent dans tes enveloppes de ce mois. Touche une ligne pour la remettre sur ${pN}.</div></div>`;
+}
+function undeferOp(ym,id){
+  const P=S.months[ym], o=P&&P.ops.find(x=>x.id===id); if(!o) return;
+  openSheet("Remettre sur "+MONTHS[ymParts(ym).m-1]+" ?",`<b>${esc(o.label||cat(o.category).name)}</b> · ${eur(o.amount)}<br>La dépense ne comptera plus dans le budget de ce mois-ci, mais dans celui de ${MONTHS[ymParts(ym).m-1]}.`,
+    [],{},()=>{ o.next=false; toast("Dépense remise sur "+MONTHS[ymParts(ym).m-1]); });
 }
 
 /* ---------- Le mois ---------- */
@@ -2024,6 +2066,8 @@ function bilanCard(C){
       <div class="l"><span class="n">Prélèvements</span><span class="a minus">−${eur(C.fixed)}</span></div>
       <div class="l"><span class="n">Dépenses<small>nettes des remboursements, sans les virements entre comptes</small></span><span class="a minus">−${eur(C.spentAll)}</span></div>
       ${C.projSpentM>0?`<div class="l"><span class="n">Projets anticipés<small>payés avec l'argent mis de côté</small></span><span class="a minus">−${eur(C.projSpentM)}</span></div>`:""}
+      ${C.deferIn>0.005?`<div class="l"><span class="n">dont reportées de ${pName}<small>${C.nDeferIn} dépense${C.nDeferIn>1?"s":""} payée${C.nDeferIn>1?"s":""} fin ${pName}, comptée${C.nDeferIn>1?"s":""} ce mois-ci</small></span><span class="a" style="color:var(--indigo)">${eur(C.deferIn)}</span></div>`:""}
+      ${C.deferOut>0.005?`<div class="l"><span class="n">Reportées sur ${MONTHS[ymParts(ymShift(cur,1)).m-1]}<small>${C.nDeferOut} dépense${C.nDeferOut>1?"s":""} déjà sortie${C.nDeferOut>1?"s":""} du compte, hors budget de ce mois</small></span><span class="a" style="color:var(--indigo)">${eur(C.deferOut)}</span></div>`:""}
       <div class="l res"><span class="n">Résultat${P?`<small>${pName} : ${eur0(P.salaryTot+P.recvTot+P.extraTot-P.fixed-P.spentAll)}</small>`:""}</span><span class="a ${res<0?"minus":"plus"}">${res>=0?"+":""}${eur(res)}</span></div>
       ${rows.length?`<div class="l head"><span class="n">Par catégorie</span>${P?`<span class="n" style="font-family:var(--mono);font-size:10px;letter-spacing:.14em;color:var(--ink-3)">VS ${esc(pName.toUpperCase())}</span>`:""}</div>`:""}
       ${rows.map(r=>{ const c=cat(r.id), b=+c.budget||0, d=r.p==null?null:r.v-r.p;
@@ -2184,10 +2228,12 @@ function editOp(id){
         </div></div>`},
      {k:"wait",label:"Je vais être remboursé ?",type:"seg",options:[{v:"0",t:"Non"},{v:"1",t:"Oui, c'est une avance"}]},
      {type:"html",html:`<div class="hint" id="waitHint" style="display:none;margin:-4px 0 10px">La dépense sort bien du compte, mais elle ne touche ni tes enveloppes, ni la marge, ni l'épargne. Quand l'argent revient, saisis une rentrée et rattache-la à cette dépense.</div>`},
+     {k:"next",label:"Compter dans le budget de",type:"seg",options:[{v:"0",t:cap(MONTHS[ymParts(cur).m-1])},{v:"1",t:cap(MONTHS[ymParts(ymShift(cur,1)).m-1])+" (reportée)"}]},
+     {type:"html",html:`<div class="hint" id="nextHint" style="display:none;margin:-4px 0 10px">L'argent sort bien du compte ce mois-ci (les soldes restent justes), mais la dépense est retirée des enveloppes de ${MONTHS[ymParts(cur).m-1]} et comptée dans celles de ${MONTHS[ymParts(ymShift(cur,1)).m-1]}.</div>`},
      {k:"label",label:"Détail (facultatif)",type:"text",ph:"Carrefour, Dr Martin…"},
      {k:"day",label:"Jour",type:"day"}],
-    it?{kind:it.kind,amount:it.amount,account:it.account,to:otherAcc,category:it.category,label:it.label,day:it.day,wait:it.waitRef?"1":"0"}
-      :{kind:"out",amount:"",account:defAcc,to:otherAcc,category:filCat||S.categories[0].id,label:"",day:today(),wait:"0"},
+    it?{kind:it.kind,amount:it.amount,account:it.account,to:otherAcc,category:it.category,label:it.label,day:it.day,wait:it.waitRef?"1":"0",next:it.next?"1":"0"}
+      :{kind:"out",amount:"",account:defAcc,to:otherAcc,category:filCat||S.categories[0].id,label:"",day:today(),wait:"0",next:"0"},
     d=>{ const a=num(d.amount); if(a<=0){toast("Indique un montant");return false;}
       if(d.kind==="salary"){
         const o={label:(d.label||"").trim()||S.defaults.salaryLabel||"Salaire",amount:a,account:d.account,got:true};
@@ -2205,12 +2251,14 @@ function editOp(id){
       if(d.kind==="out" && d.category==="c-divers" && !(d.label||"").trim()){ toast("Divers : ajoute un détail (quoi, où) pour t'y retrouver"); return false; }
       const sel=body.querySelector("#refundList .row.on"); const refundOf = d.kind==="in" ? (sel&&sel.dataset.ref?sel.dataset.ref:null) : null;
       const o={kind:d.kind,amount:a,account:d.account,category:d.category,label:(d.label||"").trim(),day:clampDay(d.day)||today(),refundOf,waitRef:d.kind==="out"&&d.wait==="1"};
+      o.next=canDefer(Object.assign({},it||{},o))&&d.next==="1";
       if(refundOf){ const t=M.ops.find(x=>x.id===refundOf); if(t) o.category=t.category; }
       const lvBefore=o.kind==="out"?envLevelOf(o.category,calc(cur)):null;
       if(it) Object.assign(it,o);
       else { M.ops.push(Object.assign({id:uid(),seen:false,ts:Date.now()},Sync.on&&Sync.cfg.name?{by:Sync.cfg.name}:{},o));
         const C=calc(cur), c=cat(o.category), x=C.A[o.account];
         if(o.kind==="out" && o.waitRef){ toast(`−${eur(a)} · ${esc(accName(o.account))}<br>Avance notée : hors budget jusqu'au remboursement`); return; }
+        if(o.next){ toast(`−${eur(a)} · ${esc(accName(o.account))}<br>Reportée : comptée dans le budget de ${MONTHS[ymParts(ymShift(cur,1)).m-1]}`); return; }
         if(o.kind==="out" && Calm.on()){ toast(`C'est noté · ${esc(c.name)}`); return; }
         if(o.kind==="out" && envNotice(lvBefore,envLevelOf(o.category,C))) return;
         if(o.kind==="out"){
@@ -2229,11 +2277,14 @@ function editOp(id){
   const kindSeg=body.querySelector('.seg[data-k="kind"]'), box=body.querySelector("#refundBox"), catBox=body.querySelector('.seg-chips[data-k="category"]').closest(".f");
   const fOf=k=>body.querySelector(`[data-k="${k}"]`).closest(".f");
   const waitSeg=body.querySelector('.seg[data-k="wait"]'), waitBox=waitSeg.closest(".f"), waitHint=body.querySelector("#waitHint");
+  const nextSeg=body.querySelector('.seg[data-k="next"]'), nextBox=nextSeg.closest(".f"), nextHint=body.querySelector("#nextHint");
   const accLbl=fOf("account").querySelector("label"), toBox=fOf("to"), dayBox=fOf("day"), lblInp=body.querySelector('[data-k="label"]');
   const sync=()=>{ const k=kindSeg.querySelector("button.on").dataset.v, simple=k==="salary"||k==="transfer";
     if(k==="transfer"){ const a=body.querySelector('[data-k="amount"]').value; closeSheet(); setTimeout(()=>quickTransfer({amount:a}),280); return; }
     box.style.display=k==="in"?"":"none";
     waitBox.style.display=k==="out"?"":"none"; waitHint.style.display=k==="out"&&waitSeg.querySelector("button.on")?.dataset.v==="1"?"":"none";
+    { const w=waitSeg.querySelector("button.on")?.dataset.v==="1"; nextBox.style.display=k==="out"&&!w&&!(it&&it.proj)?"":"none";
+      nextHint.style.display=nextBox.style.display===""&&nextSeg.querySelector("button.on")?.dataset.v==="1"?"":"none"; }
     catBox.style.display=simple||(k==="in"&&body.querySelector("#refundList .row.on:not([data-ref=''])"))?"none":"";
     toBox.style.display=k==="transfer"?"":"none";
     dayBox.style.display=simple?"none":"";
@@ -2245,7 +2296,7 @@ function editOp(id){
       if(last) body.querySelector('[data-k="amount"]').value=String(last).replace(".",",");
       const sa=S.defaults.salaryAccount; const b=body.querySelector(`.seg[data-k="account"] button[data-v="${sa}"]`); if(b){ body.querySelectorAll('.seg[data-k="account"] button').forEach(x=>x.classList.remove("on")); b.classList.add("on"); }
     } };
-  kindSeg.addEventListener("change",sync); waitSeg.addEventListener("change",sync);
+  kindSeg.addEventListener("change",sync); waitSeg.addEventListener("change",sync); nextSeg.addEventListener("change",sync);
   body.querySelectorAll("#refundList .row").forEach(r=>{ r.onclick=()=>{ body.querySelectorAll("#refundList .row").forEach(x=>x.classList.remove("on")); r.classList.add("on");
     if(r.dataset.ref){ const inp=body.querySelector('[data-k="amount"]'); if(!num(inp.value)) inp.value=r.dataset.left.replace(".",","); } sync(); }; });
   if(it&&it.kind==="in"){ const r=body.querySelector(`#refundList .row[data-ref="${it.refundOf||""}"]`); if(r) r.classList.add("on"); }
