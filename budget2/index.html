@@ -629,7 +629,7 @@ body.calm .qa2 button:first-child .i{background:#8C84E8!important} body.calm .fa
 <script>
 "use strict";
 const KEY="budget2.v1";
-const APP_VERSION="v45 · 27 novembre 2026";
+const APP_VERSION="v46 · 11 décembre 2026";
 const MONTHS=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
 const MSHORT=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
 const DAYS=["dimanche","lundi","mardi","mercredi","jeudi","vendredi","samedi"];
@@ -1060,8 +1060,8 @@ function renderInner(){
   document.getElementById("savBtn").classList.toggle("on",tab==="epargne");
   { const pp=ymParts(cur), ml=document.getElementById("monLbl"); if(ml){ ml.textContent=MONTHS[pp.m-1]+(pp.y!==new Date().getFullYear()?" "+pp.y:""); ml.classList.toggle("off",!isCur()); } }
   document.body.classList.toggle("calm",Calm.on()); calmWords();
-  const SUB={mois:"Le mois",stats:"Graphiques",epargne:"Épargne",reglages:"Réglages",point:"Point de la semaine"};
-  view.innerHTML=(SUB[tab]?`<div class="backrow"><button onclick="go('today')">‹ Accueil</button><b>${SUB[tab]}</b></div>`:"")+(tab==="reglages"?"":periodCard())+(tab==="fil"?dayStrip(month(cur)):"")+({today:vToday,fil:vFil,mois:vMois,stats:vStats,env:vEnv,epargne:vEpargne,reglages:vReglages,point:vPoint})[tab]()+(tab==="today"?`<div class="hint" style="text-align:center;padding:6px 0 14px">Sou'Rire · ${APP_VERSION}</div>`:"");
+  const SUB={prelev:"Prélèvements du mois",recon:"Rapprochement banque",mois:"Le mois",stats:"Graphiques",epargne:"Épargne",reglages:"Réglages",point:"Point de la semaine"};
+  view.innerHTML=(SUB[tab]?`<div class="backrow"><button onclick="go('today')">‹ Accueil</button><b>${SUB[tab]}</b></div>`:"")+(tab==="reglages"?"":periodCard())+(tab==="fil"?dayStrip(month(cur)):"")+({today:vToday,fil:vFil,prelev:vPrelev,recon:vRecon,mois:vMois,stats:vStats,env:vEnv,epargne:vEpargne,reglages:vReglages,point:vPoint})[tab]()+(tab==="today"?`<div class="hint" style="text-align:center;padding:6px 0 14px">Sou'Rire · ${APP_VERSION}</div>`:"");
   window.scrollTo(0,0);
   const cs=view.querySelector(".tabs.cats .on"); if(cs) cs.parentNode.scrollLeft=Math.max(0,cs.offsetLeft-16);
   const ds=view.querySelector(".days .on"); if(ds) ds.parentNode.scrollLeft=ds.offsetLeft-ds.parentNode.clientWidth/2+ds.offsetWidth/2;
@@ -1748,7 +1748,7 @@ function moreTiles(M){
   const left=M.charges.filter(c=>!isPaid(cur,c)), lt=left.reduce((t,c)=>t+(+c.amount||0),0);
   return `<div class="secH">Aller plus loin</div><div class="more">
     <button style="background:#5B3DF5;color:#fff" onclick="go('mois')">${ico("calendar")}<b>Le mois</b><small>${step}</small></button>
-    <button style="background:#FFE08A" onclick="go('mois')">${ico("receipt")}<b>Prélèvements</b><small>${left.length?left.length+" à venir · "+eur0(lt):"tous passés"}</small></button>
+    <button style="background:#FFE08A" onclick="go('prelev')">${ico("receipt")}<b>Prélèvements</b><small>${left.length?left.length+" à venir · "+eur0(lt):"tous passés"}</small></button>
     <button style="background:#BDEBD3" onclick="go('epargne')">${ico("shield")}<b>Épargne</b><small>${S.savings.length?eur0(savingsTotal()):"livrets et mises de côté"}</small></button>
     <button style="background:#BFE0FF" onclick="go('stats')">${ico("chart")}<b>Graphiques</b><small>où part l'argent</small></button>
   </div>`;
@@ -1829,7 +1829,7 @@ function vToday(){
     <button class="t-exp" onclick="editOp()"><span class="i">${ico("cart")}</span>Dépense</button>
     <button class="t-inc" onclick="addSalary()"><span class="i">${ico("up")}</span>Salaire</button>
     <button class="t-tr" onclick="quickTransfer()"><span class="i">${ico("swap")}</span>Virement</button>
-    <button class="wide" onclick="go('mois')"><span class="i">${ico("receipt")}</span><span class="tx">Prélèvements fixes<small>${fixedLeft.length?`${fixedLeft.length} encore à venir ce mois`:"tous passés ce mois-ci"}</small></span><b>${fixedLeft.length?eur0(fixedLeftTot):""}</b></button>
+    <button class="wide" onclick="go('prelev')"><span class="i">${ico("receipt")}</span><span class="tx">Prélèvements fixes<small>${fixedLeft.length?`${fixedLeft.length} encore à venir ce mois`:"tous passés ce mois-ci"}</small></span><b>${fixedLeft.length?eur0(fixedLeftTot):""}</b></button>
   </div>`;
   const safe=!alm&&isCur()?`<div class="safe"><span class="ok">${ico("check")}</span><span class="tx">Tout est sous contrôle ce mois-ci</span></div>`:"";
 
@@ -1932,13 +1932,129 @@ function vFil(){
   ${filFilter!=="pending"?catBar(filFilter==="all"?null:filFilter):""}
   ${filCat&&filFilter!=="pending"?catSummary(filFilter==="all"?null:filFilter):""}
   ${filDay?`<div class="banner info" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>Seulement le ${DAYS[new Date(ymParts(cur).y,ymParts(cur).m-1,filDay).getDay()]} ${filDay} · ${eur(spentOn(M,filDay))} dépensés</span><button class="act" style="color:var(--teal);font-weight:600;flex:none" onclick="filDay=null;render()">Tout le mois</button></div>`:``}
-  ${deferCard()}
+  ${reconBanner()}
+  ${prelevStrip(M)}
   ${C.nPending?`<div class="banner info" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span>${C.nPending} opération${C.nPending>1?"s":""} pas encore vue${C.nPending>1?"s":""} à la banque (${eur0(C.pendingTot)}).</span><button class="act" style="color:var(--teal);font-weight:600;flex:none" onclick="markAllSeen()">Tout pointer</button></div>`:``}
   <div class="card">
     ${days.length? days.map(d=>`<div class="daylabel">${dayName(d)} ${d}</div>${byDay[d].map(opRow).join("")}`).join("")
       : filCat?`<div class="empty"><b>Aucune dépense dans cette catégorie ce mois-ci.</b></div>`:`<div class="empty"><b>Rien pour l'instant.</b>Le bouton + ajoute une dépense en trois gestes : montant, compte, catégorie.</div>`}
-  </div>`;
+  </div>
+  ${deferCard()}`;
 }
+
+function chargesCard(M,C){ return `  <div class="card">
+    <div class="sec"><span class="eyebrow">Prélèvements du mois</span><button class="act" onclick="editCharge()">Ajouter</button></div>
+    <div class="hint" style="margin:-4px 0 4px">Touche une ligne pour modifier son montant : pour ce mois seulement (dépassement, régularisation) ou pour les mois suivants (nouveau tarif).</div>
+    ${M.charges.length? M.charges.slice().sort((a,b)=>(a.day||99)-(b.day||99)).map(c=>`<div class="row ${isPaid(cur,c)?"done":""}">
+      <button class="chk sq ${isPaid(cur,c)?"on":""}" onclick="toggleCharge('${c.id}')">✓</button>
+      <div class="day">${c.day||"?"}<small>jour</small></div>
+      <div class="body" onclick="editCharge('${c.id}')"><div class="t">${esc(c.label)}</div><div class="s"><span class="dot" style="background:${accColor(c.account)}"></span>${esc(accName(c.account))} · ${isPaid(cur,c)?(c.paid?"passé":"passé (date atteinte)"):"attendu"}</div></div>
+      <div class="amt" onclick="editCharge('${c.id}')">${eur(c.amount)}${(()=>{ const t=c.tplId&&S.recurring.find(r=>r.id===c.tplId); return t&&Math.abs(t.amount-c.amount)>0.005?`<small style="color:${c.amount>t.amount?"var(--alert)":"var(--teal)"}">habituel ${eur(t.amount)}</small>`:""; })()}</div></div>`).join("")
+      : `<div class="empty"><b>Aucun prélèvement.</b>Déclare-les dans les réglages, ils reviendront chaque mois.</div>`}
+    ${M.charges.length?`<div class="calc"><div class="l res"><span class="n">Passés ${C.fixed?Math.round(M.charges.filter(c=>isPaid(cur,c)).reduce((t,c)=>t+(+c.amount||0),0)/C.fixed*100):0} %</span><span class="a">${eur(M.charges.filter(c=>isPaid(cur,c)).reduce((t,c)=>t+(+c.amount||0),0))} / ${eur(C.fixed)}</span></div></div>`:``}
+  </div>`; }
+function vPrelev(){ const M=month(cur), C=calc(cur); return chargesCard(M,C); }
+/* bandeau d'accès rapide aux prélèvements, dans l'onglet Opérations */
+function prelevStrip(M){
+  if(filFilter==="pending"||filDay||filCat||!M.charges.length) return "";
+  const left=M.charges.filter(c=>!isPaid(cur,c)), lt=left.reduce((t,c)=>t+(+c.amount||0),0);
+  return `<button class="card" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:#FFE08A;cursor:pointer" onclick="go('prelev')">
+    <span class="i" style="flex:none">${ico("receipt")}</span>
+    <span style="flex:1"><b>Prélèvements du mois</b><br><small>${left.length?left.length+" encore à venir · "+eur0(lt):"tous passés ce mois-ci"} · ${M.charges.length} au total</small></span>
+    <b style="flex:none">›</b></button>`;
+}
+
+/* ================= rapprochement avec le relevé bancaire =================
+   Relevé du compte « C/C Contrat Personnel Global » au 11 décembre 2026 (solde 395,74 € après les 500 € du LEP).
+   On compare au montant, pas à la date. Ce qui manque peut être ajouté d'un geste. */
+const RECON={id:"bq-2026-12-11",ym:"2026-12",bank:395.74,title:"Relevé du 11 décembre",lines:[
+ [11,"in","LEP → compte",500,"mv-out","LEP"],[11,"out","Onepark Paris (parking)",85.90,"c-transp"],[11,"out","Fnac marketplace",48.98,"c-divers"],
+ [10,"out","Kiabi Sarrola",29.00,"c-vet"],[10,"out","Hyper Cursaru Ajaccio",23.30,"c-courses"],[10,"out","Auchan Sarrola",23.57,"c-courses"],
+ [8,"out","Auchan Sarrola",8.35,"c-courses"],[8,"out","Hyper Cursaru Ajaccio",11.03,"c-courses"],[8,"out","Hyper Cursaru Ajaccio",27.47,"c-courses"],
+ [8,"out","SNCF Ouigo",20.00,"c-transp"],[8,"out","Hyper Cursaru Ajaccio",4.13,"c-courses"],[8,"out","Mexpress Bastia",5.30,"c-transp"],
+ [8,"out","Cinéma Liberté Brignoles",11.60,"c-loisirs"],[8,"out","Assurance auto",74.16,"c-divers"],
+ [7,"out","Lidl Le Luc",0.85,"c-courses"],[7,"out","Club employés (MGP)",12.90,"c-divers"],[7,"out","Self CH La Ciotat",11.00,"c-repas"],
+ [7,"out","Lidl Le Luc",28.11,"c-courses"],[7,"out","Monsieur Boucher Le Luc",20.06,"c-courses"],[7,"out","Eni Plenitude",117.88,"c-maison"],
+ [5,"out","Livret A (virement)",1093.08,"mv-in","Livret A"],[5,"out","Imodirect",859.79,"c-maison"],[5,"out","Virement vers l'autre C/C",126.19,"tr"],
+ [5,"out","Échéance prêt",230.99,"c-divers"],
+ [4,"out","Cotisation compte (frais bancaires)",20.02,"c-divers"],[4,"out","Lidl Le Luc",14.49,"c-courses"],[4,"out","Canal+",29.99,"c-loisirs"],
+ [4,"in","CAF du Var",1093.08,"in"],[4,"out","Bouygues Telecom",7.46,"c-maison"],[4,"out","Saur (eau)",9.00,"c-maison"],[4,"out","Locabox",140.40,"c-maison"],
+ [3,"out","Doctolib",50.00,"c-sante"],
+ [2,"out","Avanssur",14.33,"c-divers"],[2,"out","Le Rencard Gap",19.40,"c-resto"],[2,"out","E.Leclerc Le Luc",38.23,"c-courses"],
+ [1,"out","Orchestra La Valette",39.97,"c-vet"],[1,"out","Orchestra La Valette",30.00,"c-vet"],[1,"out","Sc Berliner La Valette",27.45,"c-resto"],
+ [1,"out","Lidl Le Luc",62.38,"c-courses"],[1,"out","Corsica Ferries",44.58,"c-transp"]
+]};
+let reconAcc=null, reconOff={};
+function reconDone(){ return !!(S.recon&&S.recon[RECON.id]); }
+function reconCat(id){ return S.categories.find(c=>c.id===id)?id:((S.categories.find(c=>c.id==="c-divers")||S.categories[0]||{}).id); }
+function reconSav(name){ const r=new RegExp(name.replace(" ","\\s*"),"i"); return S.savings.find(x=>r.test(x.name||"")); }
+/* tout ce qui, dans l'appli, ressemble à une ligne de banque (décembre + fin novembre) */
+function reconPool(){
+  const M=month(RECON.ym), P=S.months[ymShift(RECON.ym,-1)], pool=[];
+  const add=(amt,label,acc,src)=>pool.push({amt:Math.round((+amt||0)*100),label,acc,src,used:false});
+  M.ops.forEach(o=>add(o.amount,o.label||cat(o.category).name,o.account,o.kind==="in"?"rentrée":"dépense"));
+  M.charges.forEach(c=>add(c.amount,c.label,c.account,"prélèvement"));
+  M.transfers.forEach(t=>add(t.amount,t.label||"Virement interne",t.from,"virement"));
+  M.moves.forEach(m=>add(m.amount,m.label||"Épargne",m.account,"épargne"));
+  (M.salary||[]).forEach(x=>add(x.amount,x.label,x.account,"salaire"));
+  (M.receivables||[]).forEach(x=>add(x.amount,x.label,x.account,"rentrée attendue"));
+  if(P) P.ops.filter(o=>(o.day||1)>=24).forEach(o=>add(o.amount,o.label||cat(o.category).name,o.account,"dépense de fin novembre"));
+  return pool;
+}
+function reconMatch(){
+  const pool=reconPool();
+  return RECON.lines.map((l,i)=>{ const c=Math.round(l[3]*100), hit=pool.find(p=>!p.used&&p.amt===c); if(hit) hit.used=true;
+    return {i,day:l[0],dir:l[1],label:l[2],amt:l[3],how:l[4],sav:l[5],hit}; });
+}
+function reconGuessAcc(R){ const n={}; R.forEach(r=>{ if(r.hit&&r.hit.acc) n[r.hit.acc]=(n[r.hit.acc]||0)+1; });
+  const best=Object.keys(n).sort((a,b)=>n[b]-n[a])[0]; return S.accounts.find(a=>a.id===best)?best:(S.accounts.find(a=>a.id==="a-moi")?"a-moi":A0()); }
+function reconAddable(r){ if(r.hit) return false; if(r.how==="tr") return false; if(r.how==="mv-in"||r.how==="mv-out") return !!reconSav(r.sav); return true; }
+function reconBanner(){
+  if(reconDone()||cur!==RECON.ym||filFilter==="pending"||filDay||filCat) return "";
+  const n=reconMatch().filter(r=>!r.hit).length;
+  return `<div class="banner info" style="display:flex;justify-content:space-between;align-items:center;gap:10px"><span><b>${RECON.title}</b> · ${n?n+" ligne"+(n>1?"s":"")+" de la banque pas encore dans l'appli":"tout est déjà dans l'appli"}</span><button class="act" style="color:var(--teal);font-weight:600;flex:none" onclick="go('recon')">Voir</button></div>`;
+}
+function vRecon(){
+  const R=reconMatch(); if(!reconAcc) reconAcc=reconGuessAcc(R);
+  const miss=R.filter(r=>!r.hit), add=miss.filter(r=>reconAddable(r)&&!reconOff[r.i]);
+  const tot=add.reduce((t,r)=>t+(r.dir==="in"?1:-1)*r.amt,0);
+  const row=r=>{ const can=reconAddable(r), on=can&&!reconOff[r.i];
+    const sub=r.hit?`${esc(r.hit.src)} « ${esc(r.hit.label||"")} »`
+      : r.how==="tr"?`à saisir via Virement`
+      : (r.how==="mv-in"||r.how==="mv-out")?(can?`épargne · ${esc(reconSav(r.sav).name)}`:`livret « ${esc(r.sav)} » introuvable`)
+      : r.dir==="in"?`rentrée`:esc(cat(reconCat(r.how)).name);
+    return `<div class="row ${r.hit?"done":""}">
+      ${r.hit?`<span class="chk on">✓</span>`:can?`<button class="chk sq ${on?"on":""}" onclick="reconOff[${r.i}]=!reconOff[${r.i}];render()">✓</button>`:`<span class="chk" style="opacity:.4">!</span>`}
+      <div class="day">${r.day}<small>déc.</small></div>
+      <div class="body"><div class="t">${esc(r.label)}</div><div class="s">${sub}</div></div>
+      <div class="amt" style="color:${r.dir==="in"?"var(--teal)":r.hit?"inherit":"var(--amber)"}">${r.dir==="in"?"+":"−"}${eur(r.amt)}</div></div>`; };
+  const x=calc(RECON.ym).A[reconAcc]||{}, appBal=x.bank||0, gap=Math.round((RECON.bank-appBal)*100)/100;
+  return `<div class="banner info">Comparé au montant, pas à la date : une ligne est « déjà dans l'appli » s'il y a une opération, un prélèvement, un virement ou un mouvement d'épargne du même montant en décembre (ou fin novembre).</div>
+  <div class="card"><div class="sec"><span class="eyebrow">Compte de ce relevé</span></div>
+    <div class="tabs">${S.accounts.map(a=>`<button class="${reconAcc===a.id?"on":""}" onclick="reconAcc='${a.id}';render()"><span class="dot" style="background:${accColor(a.id)}"></span>${esc(a.name)}</button>`).join("")}</div>
+    <div class="hint">Les lignes manquantes seront ajoutées sur ce compte, déjà pointées « vues à la banque ».</div></div>
+  <div class="card"><div class="sec"><span class="eyebrow">Manquantes · ${miss.length}</span></div>
+    ${miss.length?miss.map(row).join(""):`<div class="empty"><b>Rien ne manque.</b>Tout le relevé est déjà dans l'appli.</div>`}
+    ${add.length?`<button class="btn" style="margin-top:12px" onclick="reconApply()">Ajouter ${add.length} ligne${add.length>1?"s":""} (${tot>=0?"+":"−"}${eur(Math.abs(tot))})</button>`:``}</div>
+  <div class="card calc"><div class="sec"><span class="eyebrow">Solde</span></div>
+    <div class="l"><span class="n">Banque au 11 décembre</span><span class="a">${eur(RECON.bank)}</span></div>
+    <div class="l"><span class="n">Appli, ${esc(accName(reconAcc))}<small>opérations vues à la banque</small></span><span class="a">${eur(appBal)}</span></div>
+    <div class="l res"><span class="n">Écart</span><span class="a ${Math.abs(gap)>0.005?"minus":""}">${gap>=0?"+":"−"}${eur(Math.abs(gap))}</span></div>
+    <div class="hint">${add.length?"Ajoute d'abord les lignes manquantes, puis regarde l'écart restant.":Math.abs(gap)>0.005?"S'il reste un écart, tu peux aligner le solde de l'appli sur celui de la banque (une ligne de correction est ajoutée).":"L'appli et la banque sont d'accord."}</div>
+    <div class="btnrow" style="margin-top:12px">${!add.length&&Math.abs(gap)>0.005?`<button class="btn sm ghost" onclick="reconAlign(${gap})">Aligner sur la banque</button>`:``}<button class="btn sm" onclick="reconFinish()">Terminer</button></div></div>
+  <div class="card"><div class="sec"><span class="eyebrow">Déjà dans l'appli · ${R.length-miss.length}</span></div>${R.filter(r=>r.hit).map(row).join("")}</div>`;
+}
+function reconApply(){
+  const M=month(RECON.ym), by=Sync.on&&Sync.cfg.name?{by:Sync.cfg.name}:{}; let n=0;
+  reconMatch().filter(r=>reconAddable(r)&&!reconOff[r.i]).forEach(r=>{
+    if(r.how==="mv-in"||r.how==="mv-out") M.moves.push({id:uid(),kind:r.how==="mv-in"?"in":"out",amount:r.amt,account:reconAcc,savingsId:reconSav(r.sav).id,label:r.label,day:r.day});
+    else M.ops.push(Object.assign({id:uid(),kind:r.dir,amount:r.amt,account:reconAcc,category:r.dir==="in"?reconCat("c-divers"):reconCat(r.how),label:r.label,day:r.day,seen:true,ts:Date.now(),refundOf:null},by));
+    n++; });
+  persist(); render(); toast(n+" ligne"+(n>1?"s":"")+" ajoutée"+(n>1?"s":"")+" depuis le relevé");
+}
+function reconAlign(gap){ const M=month(RECON.ym); M.adjust=M.adjust||[];
+  M.adjust.push({id:uid(),day:11,amount:gap,account:reconAcc,label:"Alignement sur la banque (11 déc.)",ts:Date.now()}); persist(); render(); toast("Solde aligné sur la banque"); }
+function reconFinish(){ S.recon=Object.assign({},S.recon,{[RECON.id]:true}); persist(); go("fil"); toast("Rapprochement terminé"); }
 
 /* dépenses du mois d'avant reportées sur ce mois */
 function deferCard(){
@@ -2006,17 +2122,7 @@ function vMois(){
     <div class="hint">Les enveloppes se touchent pour être modifiées. Sécurité = imprévus de chaque compte ; courses et paniers repas ont chacune leur suivi.</div>
   </div>
 
-  <div class="card">
-    <div class="sec"><span class="eyebrow">Prélèvements du mois</span><button class="act" onclick="editCharge()">Ajouter</button></div>
-    <div class="hint" style="margin:-4px 0 4px">Touche une ligne pour modifier son montant : pour ce mois seulement (dépassement, régularisation) ou pour les mois suivants (nouveau tarif).</div>
-    ${M.charges.length? M.charges.slice().sort((a,b)=>(a.day||99)-(b.day||99)).map(c=>`<div class="row ${isPaid(cur,c)?"done":""}">
-      <button class="chk sq ${isPaid(cur,c)?"on":""}" onclick="toggleCharge('${c.id}')">✓</button>
-      <div class="day">${c.day||"?"}<small>jour</small></div>
-      <div class="body" onclick="editCharge('${c.id}')"><div class="t">${esc(c.label)}</div><div class="s"><span class="dot" style="background:${accColor(c.account)}"></span>${esc(accName(c.account))} · ${isPaid(cur,c)?(c.paid?"passé":"passé (date atteinte)"):"attendu"}</div></div>
-      <div class="amt" onclick="editCharge('${c.id}')">${eur(c.amount)}${(()=>{ const t=c.tplId&&S.recurring.find(r=>r.id===c.tplId); return t&&Math.abs(t.amount-c.amount)>0.005?`<small style="color:${c.amount>t.amount?"var(--alert)":"var(--teal)"}">habituel ${eur(t.amount)}</small>`:""; })()}</div></div>`).join("")
-      : `<div class="empty"><b>Aucun prélèvement.</b>Déclare-les dans les réglages, ils reviendront chaque mois.</div>`}
-    ${M.charges.length?`<div class="calc"><div class="l res"><span class="n">Passés ${C.fixed?Math.round(M.charges.filter(c=>isPaid(cur,c)).reduce((t,c)=>t+(+c.amount||0),0)/C.fixed*100):0} %</span><span class="a">${eur(M.charges.filter(c=>isPaid(cur,c)).reduce((t,c)=>t+(+c.amount||0),0))} / ${eur(C.fixed)}</span></div></div>`:``}
-  </div>
+  ${chargesCard(M,C)}
 
   <div class="card">
     <div class="sec"><span class="eyebrow">Virements à faire</span>
