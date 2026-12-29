@@ -133,6 +133,26 @@ nav .badge{background:var(--coral);color:#fff;border-radius:999px;font-size:10px
 .bar em{font-style:normal;font-size:11px;font-weight:900}
 .toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:14px;font-weight:800;opacity:0;transition:.25s;z-index:60;pointer-events:none;max-width:90vw;text-align:center}
 .toast.on{opacity:1;transform:translateX(-50%)}
+/* il pleure */
+.cry{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:linear-gradient(135deg,#5A3F8C,#B4546A);color:#fff;border-radius:20px;padding:16px;margin-top:14px;box-shadow:var(--card-shadow)}
+.cry span{font-size:32px}
+.cry b{display:block;font-size:18px;font-weight:900}
+.cry small{font-size:13px;font-weight:700}
+.ctx{background:var(--bg);border-radius:14px;padding:12px 14px;font-weight:800;margin-bottom:10px}
+.tips{margin:0;padding-left:20px;font-weight:600;line-height:1.45}
+.tips li{margin:7px 0}
+.prog{display:flex;gap:5px;margin:0 0 14px}
+.prog i{flex:1;height:5px;border-radius:5px;background:var(--line)}
+.prog i.on{background:var(--violet)}
+body.nuit .prog i.on{background:var(--gold)}
+a.btn{text-align:center;text-decoration:none}
+.btn.sos{background:#B3322F;color:#fff}
+.lk{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.lk button{padding:13px 6px;border-radius:14px;border:1.5px solid var(--line);font-weight:800;font-size:14px}
+.help{display:flex;align-items:center;gap:10px;margin:9px 0;font-weight:800;font-size:14px}
+.help u{flex:1;height:10px;border-radius:6px;background:var(--bg);overflow:hidden;text-decoration:none}
+.help u i{display:block;height:100%;border-radius:6px;background:var(--c-sante)}
+.help span{width:112px}
 /* connexion */
 .gate{position:fixed;inset:0;z-index:80;background:linear-gradient(170deg,#5E9079 0%,#A9B98E 55%,#F4B183 115%);color:#FFF4E6;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:30px;text-align:center}
 .gate img{width:120px;height:120px;border-radius:30px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
@@ -263,6 +283,9 @@ function editEvent(r){ put("events",clean(r)); }
 function delEvent(id){ const r=DB.events[id]; if(!r) return; r.supprime=true; put("events",clean(r)); }
 function running(){ return events().filter(e=>T[e.type]&&T[e.type].timer&&!e.fin); }
 
+/* ce qui a calmé les pleurs : clé enregistrée -> texte affiché */
+const AIDE={repas:"Repas",rot:"Rot",couche:"Couche, tenue",dodo:"Dodo",bras:"Les bras",calme:"Le calme",seul:"Tout seul"};
+
 /* ================= textes d'un événement ================= */
 function evTitle(e){
   const d=e.data||{}; const t=T[e.type]||T.autre;
@@ -274,6 +297,7 @@ function evTitle(e){
   if(e.type==="rdv") return d.titre||"Rendez-vous";
   if(e.type==="medic") return d.nom||t.nom;
   if(e.type==="soin") return "Soin"+(d.quoi?" · "+d.quoi.toLowerCase():"");
+  if(e.type==="pleurs") return "Pleurs"+(d.aide&&AIDE[d.aide]?" · calmé : "+AIDE[d.aide].toLowerCase():"");
   return t.nom;
 }
 function evDetail(e){
@@ -288,6 +312,7 @@ function evDetail(e){
   if(e.type==="medic"&&d.dose) p.push(d.dose);
   if(e.type==="mesure"){ if(d.poids) p.push(String(d.poids).replace(".",",")+" kg"); if(d.taille) p.push(String(d.taille).replace(".",",")+" cm"); if(d.pc) p.push("PC "+String(d.pc).replace(".",",")+" cm"); }
   if(e.type==="rdv"&&d.lieu) p.push(d.lieu);
+  if(e.type==="pleurs"&&d.min) p.push("environ "+dur(d.min*6e4));
   if(d.note) p.push(d.note);
   return p.join(" · ");
 }
@@ -343,6 +368,7 @@ function viewJour(){
   h+='<div class="card"><div class="k">🤱 Prochain sein</div><div class="v">'+(ns?(ns==="G"?"Gauche":"Droit"):"—")+'</div><div class="s">'+(ns?"l'autre côté que la dernière fois":"pas encore de tétée")+'</div></div>';
   h+='</div>';
   if(run.length){ h+='<h2>En cours</h2>'+run.map(liveCard).join(""); }
+  h+='<button class="cry" onclick="openCry()"><span>😢</span><div><b>'+esc(SET.bebe||"Bébé")+' pleure</b><small>'+(cryLoad()?"Reprendre là où tu en étais":"On regarde ensemble, étape par étape")+'</small></div></button>';
   h+='<h2>Noter</h2><div class="quick">'+QUICK.map(k=>k==="plus"?'<button class="qa" onclick="openMore()"><span style="background:var(--line)">➕</span>Plus</button>':'<button class="qa" onclick="openForm(\''+k+'\')"><span style="background:color-mix(in srgb,var('+T[k].col+') 28%,transparent)">'+T[k].ico+'</span>'+esc(T[k].nom.split(" ")[0])+'</button>').join("")+'</div>';
   const s=sumDay(new Date());
   h+='<h2>Aujourd\'hui</h2><div class="card"><div class="stats">'+
@@ -436,6 +462,7 @@ function viewSuivi(){
   h+=chart("🍼 Repas par jour","--c-repas",s=>s.repas,v=>v);
   h+=chart("🌙 Heures de sommeil","--c-sommeil",s=>s.sommeil/36e5,v=>v.toFixed(1).replace(".",","));
   h+=chart("🧷 Couches par jour","--c-couche",s=>s.couches,v=>v);
+  h+=viewPleurs();
   const mes=events().filter(e=>e.type==="mesure");
   h+='<h2>📏 Croissance</h2><div class="card">'+(mes.length?courbe(mes)+mes.map(e=>evRow(e,true)).join(""):'<div class="empty">Note son poids après chaque pesée (maternité, PMI, pédiatre).</div>')+'<button class="btn alt" onclick="openForm(\'mesure\')">Ajouter une mesure</button></div>';
   const rdv=events().filter(e=>e.type==="rdv"&&new Date(e.debut)>new Date()).reverse();
@@ -470,7 +497,7 @@ const F={
   mesure:[["poids","Poids (kg)","num"],["taille","Taille (cm)","num"],["pc","Périmètre crânien (cm)","num"],["note","Où (maternité, PMI…)","text"]],
   tirage:[["ml","Quantité (ml)","num",[30,60,90,120]],["cote","Côté","chips",[["G","Gauche"],["D","Droit"],["GD","Les deux"]]],["note","Remarque","text"]],
   soin:[["quoi","Quoi","chips",[["Cordon","Cordon"],["Nez","Nez"],["Yeux","Yeux"],["Ongles","Ongles"],["Crème","Crème"],["Massage","Massage"]]],["note","Remarque","text"]],
-  pleurs:[["note","Ce qui a aidé, remarque","text"]],
+  pleurs:[["aide","Ce qui l'a calmé","chips",Object.entries(AIDE)],["min","Durée (minutes)","num",[5,10,20,30,60]],["note","Remarque","text"]],
   peau:[["note","Remarque","text"]],
   sortie:[["note","Où","text"]],
   jalon:[["titre","Quoi","text",["Premier sourire","Premier bain","Premier rire","Fait ses nuits","Tient sa tête"]],["note","Le souvenir","area"]],
@@ -527,6 +554,63 @@ function stopTimer(id,silent){ const e=DB.events[id]; if(!e) return; const d=Obj
   if(e.type==="sein"){ if(d.cur){ d[d.cur==="G"?"g":"d"]=(d[d.cur==="G"?"g":"d"]||0)+Math.round((Date.now()-(d.t0||Date.now()))/1000); d.dernier=d.cur; }
     d.cote=d.g>30&&d.d>30?"GD":(d.g||0)>=(d.d||0)?"G":"D"; delete d.cur; delete d.t0; }
   e.data=d; e.fin=new Date().toISOString(); editEvent(e); if(!silent) toast(T[e.type].ico+" "+dur(new Date(e.fin)-new Date(e.debut))); }
+
+/* ---- il pleure : guide pas à pas ---- */
+const CRY_KEY="ninni.pleurs";
+let CRY=null;
+function cryLoad(){ const c=load(CRY_KEY); return c&&Date.now()-c.t0<2*36e5?c:null; }
+function crySave(){ try{ if(CRY) localStorage.setItem(CRY_KEY,JSON.stringify(CRY)); else localStorage.removeItem(CRY_KEY); }catch(e){} }
+const CRY_STEPS=[
+  {k:"repas",ico:"🍼",q:"Il a faim ?",ctx:()=>{ const r=lastOf(["sein","biberon"]); return r?"Dernier repas "+ago(r.debut):"Aucun repas noté"; },
+    tips:["Il cherche le sein, tète ses mains ou tourne la tête : propose-lui à manger.","Même si le dernier repas est récent, tu peux proposer. S'il n'en veut pas, n'insiste pas."]},
+  {k:"rot",ico:"🫧",q:"Un rot, le ventre ?",ctx:()=>{ const r=lastOf(["sein","biberon"]); return r?"Dernier repas "+ago(r.debut):""; },
+    tips:["Tiens-le bien droit contre toi, tête soutenue, et tapote doucement son dos.","Garde-le droit quelques minutes, surtout s'il se tortille après avoir mangé."]},
+  {k:"couche",ico:"🧷",q:"Quelque chose le gêne ?",ctx:()=>{ const c=lastOf(["couche"]); return c?"Dernière couche "+ago(c.debut):"Aucune couche notée"; },
+    tips:["Regarde la couche et les rougeurs.","Touche sa nuque : moite, il a trop chaud ; fraîche, ajoute une épaisseur.","Vérifie qu'aucun vêtement ne serre, et qu'aucun cheveu n'est enroulé autour d'un doigt ou d'un orteil."]},
+  {k:"dodo",ico:"🌙",q:"Il est fatigué ?",ctx:()=>{ const s=lastOf(["sommeil"]); return s?(s.fin?"Éveillé depuis "+dur(Date.now()-new Date(s.fin)):"Le chrono sommeil tourne encore"):"Aucun sommeil noté"; },
+    tips:["Il bâille, se frotte les yeux, détourne le regard : baisse la lumière et berce-le.","Quand il s'endort, couche-le sur le dos, dans son lit, sans oreiller ni couverture."]},
+  {k:"bras",ico:"🤍",q:"Besoin de tes bras ?",ctx:()=>"",
+    tips:["Peau à peau, portage, marche lente, voix douce.","Le prendre dans les bras ne le rend pas capricieux.","Si tu sens que tu t'endors, repose-le dans son lit : ne t'endors pas avec lui sur un canapé ou un fauteuil."]},
+  {k:"calme",ico:"🤫",q:"Trop de bruit, trop de monde ?",ctx:()=>"",
+    tips:["Pièce calme, lumière basse, téléphone et télé éteints.","Garde la même méthode 5 à 10 minutes avant d'en changer : trop essayer peut l'exciter."]}
+];
+const ALERTES=["Fièvre : 38 °C ou plus, avant 3 mois","Il respire mal, ou il est bleu, gris ou très pâle","Tout mou, très somnolent, difficile à réveiller","Vomi vert, sang dans les selles, ventre dur et gonflé","Fontanelle bombée, convulsions, chute ou choc","Refuse plusieurs repas, ou très peu de couches mouillées","Cri inhabituel, très aigu ou geignard"];
+const SOS='<a class="btn sos" href="tel:15">📞 Appeler le 15</a>';
+function openCry(){ CRY=cryLoad()||{t0:Date.now(),i:-1}; crySave(); cryShow(); }
+function cryGo(i){ CRY.i=i; crySave(); cryShow(); }
+function cryShow(){
+  const links='<div class="lk"><button onclick="cryAlert()">⚠️ Signes d\'alerte</button><button onclick="cryPause()">😮‍💨 Je suis à bout</button></div>';
+  if(CRY.i<0) return cryAlert();
+  if(CRY.i>=CRY_STEPS.length) return openSheet('<h3><span>💛</span>Tu as tout essayé</h3><ul class="tips"><li>Un bébé peut pleurer longtemps sans raison précise. Ça ne veut pas dire que tu fais mal.</li><li>Passe le relais si tu peux, puis reprenez depuis le début : la faim revient vite.</li><li>Prends sa température si ce n\'est pas fait.</li><li><b>Pleurs vraiment inconsolables, ou un doute :</b> appelle le 15, même la nuit.</li></ul>'+
+    SOS+'<button class="btn" style="margin-top:10px" onclick="cryGo(0)">Reprendre les étapes</button><button class="btn alt" onclick="cryEnd(\'seul\')">Il s\'est calmé tout seul</button><button class="btn alt" onclick="cryEnd()">Noter et fermer</button>'+links);
+  const s=CRY_STEPS[CRY.i], c=s.ctx();
+  openSheet('<div class="prog">'+CRY_STEPS.map((x,i)=>'<i class="'+(i<=CRY.i?"on":"")+'"></i>').join("")+'</div><h3><span>'+s.ico+'</span>'+s.q+'</h3>'+(c?'<div class="ctx">'+esc(c)+'</div>':"")+
+    '<ul class="tips">'+s.tips.map(t=>"<li>"+t+"</li>").join("")+'</ul>'+
+    '<button class="btn" onclick="cryEnd(\''+s.k+'\')">✓ Ça l\'a calmé</button><button class="btn alt" onclick="cryGo('+(CRY.i+1)+')">Pas mieux, étape suivante</button>'+links+
+    (CRY.i>0?'<button class="btn del" style="color:var(--soft)" onclick="cryGo('+(CRY.i-1)+')">‹ Étape précédente</button>':""));
+}
+function cryAlert(){
+  openSheet('<h3><span>⚠️</span>D\'abord, un de ces signes ?</h3><ul class="tips">'+ALERTES.map(a=>"<li>"+a+"</li>").join("")+'</ul>'+SOS+
+    '<button class="btn" style="margin-top:10px" onclick="cryGo('+Math.max(0,CRY.i)+')">Non, aucun de ces signes</button><button class="btn del" style="color:var(--soft)" onclick="cryCancel()">Fermer sans noter</button>');
+}
+function cryPause(){
+  openSheet('<h3><span>😮‍💨</span>Souffle un peu</h3><ul class="tips"><li><b>Ne le secoue jamais</b>, même quelques secondes : ça peut le tuer ou le handicaper à vie.</li><li>Couche-le sur le dos dans son lit, sors de la pièce et respire. Il peut pleurer quelques minutes en sécurité.</li><li>Dis « je te passe le relais », sans te justifier. Seul, appelle un proche.</li></ul>'+
+    '<a class="btn" href="tel:0800003456">📞 Allo Parents Bébé<br><small>0 800 00 34 56, gratuit, lun. à ven. 10 h-13 h et 14 h-18 h</small></a><a class="btn sos" style="margin-top:10px" href="tel:15">📞 Le 15, si tu crains de lui faire du mal</a><button class="btn alt" onclick="cryShow()">Revenir aux étapes</button>');
+}
+function cryEnd(aide){ const d={min:Math.max(1,Math.round((Date.now()-CRY.t0)/6e4))}; if(aide) d.aide=aide;
+  const deb=new Date(CRY.t0).toISOString(); CRY=null; crySave(); closeSheet(); addEvent("pleurs",deb,null,d); toast(aide?"Noté. Bien joué 💛":"😢 Noté"); }
+function cryCancel(){ CRY=null; crySave(); closeSheet(); render(); }
+function viewPleurs(){
+  const l=events().filter(e=>e.type==="pleurs"&&Date.now()-new Date(e.debut)<30*864e5), n={};
+  l.forEach(e=>{ const a=e.data&&e.data.aide; if(AIDE[a]) n[a]=(n[a]||0)+1; });
+  const r=Object.entries(n).sort((a,b)=>b[1]-a[1]), mx=r.length?r[0][1]:1;
+  let h='<h2>😢 Ce qui le calme</h2><div class="card">';
+  if(!r.length) h+='<div class="empty">Quand il pleure, passe par le bouton de l\'écran Aujourd\'hui.<br>Ce qui l\'a calmé s\'affichera ici.</div>';
+  else h+=r.map(([k,v])=>'<div class="help"><span>'+AIDE[k]+'</span><u><i style="width:'+Math.round(v/mx*100)+'%"></i></u>'+v+'</div>').join("");
+  if(l.length>=8){ const b=[["la nuit",0,6],["le matin",6,12],["l'après-midi",12,18],["le soir",18,24]].map(([t,x,y])=>[t,l.filter(e=>{ const q=new Date(e.debut).getHours(); return q>=x&&q<y; }).length]).sort((x,y)=>y[1]-x[1]);
+    if(b[0][1]>b[1][1]) h+='<div class="dd" style="font-size:13px;color:var(--soft);font-weight:700;margin-top:10px">Il pleure surtout '+b[0][0]+' ('+b[0][1]+' fois sur '+l.length+').</div>'; }
+  return h+(l.length?'<div style="font-size:12px;color:var(--soft);font-weight:700;margin-top:8px">30 derniers jours · '+l.length+' épisode'+(l.length>1?"s":"")+' noté'+(l.length>1?"s":"")+'</div>':"")+'</div>';
+}
 
 /* ---- réglages ---- */
 function openSettings(){
